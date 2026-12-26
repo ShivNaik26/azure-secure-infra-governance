@@ -87,7 +87,6 @@ azure-secure-infra-governance/
 │   ├── setup-oidc.ps1                   # Entra app registration + federated credentials
 │   ├── destroy.ps1                      # one-command teardown (Windows)
 │   └── destroy.sh                       # one-command teardown (Linux/macOS/Git Bash)
-├── docs/INTERVIEW_QA.md                 # 10 interview questions grounded in this repo
 ├── .gitignore
 └── README.md
 ```
@@ -266,10 +265,3 @@ Trivy config scan results and why they are accepted in this lab:
 | Key Vault secret has no expiry | Low | Sample non-sensitive value. |
 | "VM not attached to network" | Medium | False positive: the NIC is created in the networking module and passed in as `nic_id`. |
 
-## Resume bullets
-
-- Built a modular Terraform project that deploys a secure multi-tier Azure environment (VNet with public and private subnets, NSGs, Ubuntu 22.04 B1s VM, RBAC-enabled Key Vault) with remote state in Azure Storage and blob-lease state locking.
-- Implemented identity governance with Microsoft Entra ID: a user-assigned managed identity for the VM, a custom least-privilege RBAC role scoped to one resource group, and a Key Vault Secrets User assignment, removing stored credentials.
-- Enforced guardrails with three custom Azure Policy definitions (required Environment and CostCenter tags, deny public blob access, allow only B1s/B1ls/B2s VM SKUs) assigned at resource-group scope.
-- Built a GitHub Actions CI/CD pipeline that authenticates to Azure through OIDC federated credentials (zero stored client secrets) and runs Gitleaks, terraform fmt/validate and Trivy IaC scanning before plan and manual apply.
-- Added cost controls for a free-tier lab: Log Analytics daily ingestion cap, a resource-group budget with 50% and 80% email alerts, and one-command teardown scripts.
