@@ -1,0 +1,44 @@
+{
+  "properties": {
+    "displayName": "Restrict VM SKUs to Free-Tier / low-cost sizes",
+    "policyType": "Custom",
+    "mode": "Indexed",
+    "description": "Denies virtual machines whose size is not in the allowed list, preventing surprise bills from large SKUs.",
+    "metadata": {
+      "category": "Compute"
+    },
+    "parameters": {
+      "allowedSkus": {
+        "type": "Array",
+        "metadata": {
+          "displayName": "Allowed VM SKUs",
+          "description": "List of VM sizes that may be deployed."
+        },
+        "defaultValue": [
+          "Standard_B1s",
+          "Standard_B1ls",
+          "Standard_B2s"
+        ]
+      }
+    },
+    "policyRule": {
+      "if": {
+        "allOf": [
+          {
+            "field": "type",
+            "equals": "Microsoft.Compute/virtualMachines"
+          },
+          {
+            "not": {
+              "field": "Microsoft.Compute/virtualMachines/sku.name",
+              "in": "[parameters('allowedSkus')]"
+            }
+          }
+        ]
+      },
+      "then": {
+        "effect": "deny"
+      }
+    }
+  }
+}

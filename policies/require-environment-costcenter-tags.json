@@ -1,0 +1,29 @@
+{
+  "properties": {
+    "displayName": "Require Environment and CostCenter tags on resources",
+    "policyType": "Custom",
+    "mode": "Indexed",
+    "description": "Denies creation or update of any taggable resource that is missing the Environment or CostCenter tag.",
+    "metadata": {
+      "category": "Tags"
+    },
+    "parameters": {},
+    "policyRule": {
+      "if": {
+        "anyOf": [
+          {
+            "field": "tags['Environment']",
+            "exists": "false"
+          },
+          {
+            "field": "tags['CostCenter']",
+            "exists": "false"
+          }
+        ]
+      },
+      "then": {
+        "effect": "deny"
+      }
+    }
+  }
+}

@@ -1,0 +1,7 @@
+# Copy to backend.hcl and fill with the outputs of infra/bootstrap.
+# backend.hcl is git-ignored.
+resource_group_name  = "rg-tfstate-secure-infra"
+storage_account_name = "sttfstateshiv001"
+container_name       = "tfstate"
+key                  = "secure-infra.tfstate"
+use_azuread_auth     = true
