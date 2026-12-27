@@ -1,0 +1,17 @@
+# Documented free-tier lab exceptions. Any other HIGH or CRITICAL finding fails CI.
+
+# AZU-0012: bootstrap state storage account has no network deny rule.
+# Locking it to selected networks would block Terraform from a home connection
+# and from GitHub-hosted runners unless private endpoints or self-hosted runners are used.
+# The container is private, public blob access is off, TLS 1.2 is required, and access uses Entra ID RBAC.
+AZU-0012
+
+# AZU-0013: Key Vault has no network ACL that denies by default.
+# The VM reads the secret over the public endpoint with its managed identity.
+# Restricting the vault needs a private endpoint or service endpoints plus runner access.
+# Access is still protected by Entra ID and RBAC.
+AZU-0013
+
+# AZU-0047: web NSG allows HTTP 80 from the Internet.
+# This is the public web tier. Port 80 serves the status page. SSH is restricted to one IP.
+AZU-0047

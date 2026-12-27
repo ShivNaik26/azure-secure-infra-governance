@@ -34,7 +34,7 @@ output "managed_identity_client_id" {
 }
 
 output "custom_role_name" {
-  description = "Custom least-privilege RBAC role."
+  description = "Custom RBAC role for day-2 VM and network operations."
   value       = module.identity_governance.custom_role_name
 }
 
@@ -46,4 +46,9 @@ output "policy_assignment_ids" {
 output "log_analytics_workspace_name" {
   description = "Log Analytics workspace."
   value       = module.monitoring_budget.log_analytics_workspace_name
+}
+
+output "custom_role_assignment_principal_id" {
+  description = "Principal ID that received the DevOps VM & Network Operator role."
+  value       = module.identity_governance.custom_role_assignment_principal_id
 }

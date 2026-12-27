@@ -1,8 +1,8 @@
 # azure-secure-infra-governance
 
-**Secure Multi-Tier Azure Infrastructure with Identity Governance & CI/CD**
+**Secure Azure Infrastructure: Public Web Tier + Isolated Private Subnet, with Identity Governance & CI/CD**
 
-A resume-ready, free-tier-friendly Azure lab built with Terraform and deployed through GitHub Actions using OpenID Connect (OIDC), so no Azure client secret is stored anywhere.
+A free-tier-friendly Azure lab written as Terraform infrastructure-as-code, with a GitHub Actions CI/CD workflow that can deploy it through OpenID Connect (OIDC) so no Azure client secret is stored in GitHub. The code is ready to deploy. Live `terraform apply` is the deployment step, and it has not been run yet. It needs an Azure subscription, remote-state bootstrap, and the OIDC secrets and variables before GitHub Actions can plan or apply.
 
 Author: **Shivaprasad Naik** (AZ-104 certified, Junior DevOps Engineer)
 
@@ -20,7 +20,7 @@ Author: **Shivaprasad Naik** (AZ-104 certified, Junior DevOps Engineer)
 | Key Vault with RBAC authorization | `modules/compute_secrets` |
 | Terraform modules + remote state in Azure Storage | `infra/bootstrap`, `infra/terraform` |
 | GitHub Actions OIDC CI/CD | `.github/workflows/terraform-ci.yml` |
-| Azure Monitor (Log Analytics) + Budget alerts | `modules/monitoring_budget` |
+| Azure Monitor (Log Analytics) + diagnostic settings + Budget alerts | `modules/monitoring_budget` |
 
 ## Architecture
 
@@ -41,7 +41,7 @@ flowchart TB
 
         subgraph RG["rg-secinfra-lab"]
             POL["Azure Policy<br/>1. Require Environment + CostCenter tags<br/>2. Deny public blob access<br/>3. Allowed VM SKUs B1s/B1ls/B2s"]
-            ROLE["Custom RBAC role<br/>DevOps VM & Network Operator"]
+            ROLE["Custom RBAC role<br/>DevOps VM & Network Operator<br/>assigned on the resource group"]
             UAMI["User-assigned<br/>Managed Identity"]
 
             subgraph VNET["VNet 10.0.0.0/16"]
@@ -49,12 +49,12 @@ flowchart TB
                     PIP["Standard Public IP"] --> NIC["NIC"] --> VM["Ubuntu 22.04 VM<br/>Standard_B1s<br/>Nginx + FastAPI /health"]
                 end
                 subgraph APP["app-private-subnet 10.0.2.0/24<br/>NSG: only 8080 from web subnet,<br/>deny internet inbound"]
-                    FUTURE["Reserved for app tier"]
+                    FUTURE["Isolated private subnet<br/>reserved for backend workloads"]
                 end
             end
 
             KV["Key Vault<br/>RBAC authorization<br/>secret: app-banner"]
-            LOG["Log Analytics<br/>daily cap 0.1 GB"]
+            LOG["Log Analytics<br/>daily cap 0.1 GB<br/>Key Vault + NSG diagnostics"]
             BUD["Budget<br/>50% / 80% email alerts"]
         end
     end
@@ -78,11 +78,12 @@ azure-secure-infra-governance/
 │       ├── main.tf  providers.tf  variables.tf  outputs.tf  versions.tf
 │       ├── terraform.tfvars.example  backend.hcl.example
 │       └── modules/
-│           ├── identity_governance/     # UAMI, custom role, KV role assignment, 3 policies
+│           ├── identity_governance/     # UAMI, custom role + assignment, KV role assignment, 3 policies
 │           ├── networking/              # VNet, 2 subnets, NSGs, public IP, NIC
 │           ├── compute_secrets/         # Ubuntu B1s VM, cloud-init, Key Vault + secret
-│           └── monitoring_budget/       # Log Analytics (0.1 GB/day), RG budget
-├── policies/                            # reference JSON of the 3 Azure Policies + explanation
+│           └── monitoring_budget/       # Log Analytics (0.1 GB/day), KV and NSG diagnostics, RG budget
+├── policies/                            # reference JSON of the 3 Azure Policies
+├── .trivyignore                         # the 3 documented free-tier lab exceptions
 ├── scripts/
 │   ├── setup-oidc.ps1                   # Entra app registration + federated credentials
 │   ├── destroy.ps1                      # one-command teardown (Windows)
@@ -106,7 +107,7 @@ azure-secure-infra-governance/
 | Key pair | SSH public key on the VM | `admin_ssh_key`, password auth disabled |
 | Secrets Manager / SSM Parameter Store | Azure Key Vault | `app-banner` secret, RBAC model |
 | AWS Organizations SCP / AWS Config rules | Azure Policy | Required tags, deny public blobs, allowed VM SKUs |
-| CloudWatch Logs / Metrics | Azure Monitor + Log Analytics workspace | Workspace with 0.1 GB daily cap |
+| CloudWatch Logs / Metrics | Azure Monitor + Log Analytics workspace | Workspace with 0.1 GB daily cap; Key Vault and NSG diagnostic settings send logs there |
 | AWS Budgets | Azure Cost Management Budgets | Resource group budget, 50% and 80% alerts |
 | S3 backend + DynamoDB lock | Azure Storage backend + blob lease lock | `infra/bootstrap`, `backend "azurerm"` |
 | CloudFormation | ARM templates / Bicep | (Terraform used here, same as on AWS) |
@@ -215,8 +216,15 @@ sudo cloud-init status --long
 
 ### 7. Prove the guardrails (optional, good for a demo video)
 
-- Change `vm_size` to `Standard_D2s_v3` in `terraform.tfvars` and run `terraform plan` then `apply`: the policy denies it (Terraform's own validation also rejects it first).
-- Remove the `CostCenter` tag from `locals.tags` and apply: the tag policy denies the resource.
+- Change `vm_size` to `Standard_D2s_v3` in `terraform.tfvars` and run `terraform plan`: Terraform validation rejects any size outside `Standard_B1s`, `Standard_B1ls`, and `Standard_B2s` before Azure is called. If that validation were bypassed, the VM SKU policy would deny the request during `apply`. Azure Policy does not evaluate during `terraform plan`.
+- Remove the `CostCenter` tag from `locals.tags` and run `terraform apply`: the tag policy denies the resource at apply time. The OS disk is excluded from that policy because Azure creates it without copying the VM tags.
+- Policy 2, `deny-public-blob-access`, is assigned only on the workload resource group (`rg-secinfra-lab`). It does not govern the bootstrap state storage account, which lives in `rg-tfstate-secure-infra`. After apply, a public storage account created in the workload group should be denied:
+
+```powershell
+az storage account create --name <unique-test-name> --resource-group rg-secinfra-lab --location centralindia --sku Standard_LRS --allow-blob-public-access true --tags Environment=lab CostCenter=devops-portfolio
+```
+
+The command should fail with `RequestDisallowedByPolicy` if the policy is enforced.
 
 ### 8. GitHub Actions with OIDC (optional)
 
@@ -232,8 +240,10 @@ Then in GitHub: **Settings -> Secrets and variables -> Actions**
 
 Workflow behaviour:
 - Every push and PR runs `security-and-lint`: Gitleaks, `terraform fmt -check -recursive`, `terraform validate` on both stacks, Trivy config scan.
-- A PR runs `plan` only when `AZURE_OIDC_CONFIGURED` is `true`.
-- `apply` runs only from **Run workflow** (`workflow_dispatch`) when you type `apply`. Typing `destroy` tears the main stack down.
+- Trivy fails the job on HIGH or CRITICAL findings, except the three IDs listed in `.trivyignore`.
+- A PR, or **Run workflow** with `plan`, runs `terraform plan -out=tfplan` and uploads the `tfplan` artifact, only when `AZURE_OIDC_CONFIGURED` is `true`.
+- `apply` runs only from **Run workflow** (`workflow_dispatch`) when you type `apply`. It applies a saved plan file. Leave `plan_run_id` empty to create that plan in the same run, upload it, and apply it. To apply a plan you already reviewed, run the workflow with `plan`, note the run ID, then run it again with `apply` and that `plan_run_id`. Typing `destroy` tears the main stack down.
+- Plan and apply stay skipped until an Azure subscription and the OIDC secrets are configured. Passing lint and scan jobs does not mean the stack has been deployed.
 
 ### 9. Tear down (do this after the demo)
 
@@ -246,9 +256,23 @@ Workflow behaviour:
 
 - **No passwords on the VM**: `disable_password_authentication = true`, plus cloud-init sets `PasswordAuthentication no` and `PermitRootLogin no`.
 - **No secrets in code or GitHub**: the VM uses a managed identity to get a Key Vault token from IMDS. GitHub uses OIDC federation.
-- **Least privilege**: the custom role can read, start, restart and deallocate VMs and read network resources. It explicitly lists delete, write and role-assignment actions under `not_actions`, and it is scoped to one resource group.
+- **Custom operator role**: `DevOps VM & Network Operator` can read, start, restart and deallocate VMs and read network resources. It lists delete, write and role-assignment actions under `not_actions`, and it is scoped to one resource group. Terraform assigns it to `operator_principal_id` when that value is set, otherwise to the identity running Terraform, so the definition is not left unassigned.
+- **GitHub OIDC bootstrap roles**: `scripts/setup-oidc.ps1` grants the GitHub service principal Contributor, User Access Administrator, and Resource Policy Contributor on the subscription. Those subscription-wide roles are for lab bootstrap and policy management. Subscription-wide Contributor is not least privilege.
 - **Key Vault RBAC**: `rbac_authorization_enabled = true`. The VM identity gets **Key Vault Secrets User** (read only). The deploying identity gets **Key Vault Secrets Officer** only so Terraform can create the sample secret.
 - **Network**: SSH only from one IP; the private subnet denies inbound internet and has default outbound access disabled.
+
+## Architecture scope
+
+This lab deploys one public web VM (`Standard_B1s`) in `web-public-subnet`. `app-private-subnet` is an isolated private subnet reserved for backend workloads. It is created with its own NSG, and no backend VM is deployed there, so the design stays inside the free-tier VM allowance.
+
+## Monitoring
+
+The Log Analytics workspace receives data through diagnostic settings:
+
+- Key Vault: `allLogs` and `AllMetrics`
+- Web NSG and app NSG: `NetworkSecurityGroupEvent` and `NetworkSecurityGroupRuleCounter`
+
+Budget alerts use the first day of the current UTC month unless `budget_start_date` is set.
 
 ## Known scan findings (intentional free-tier lab exceptions)
 

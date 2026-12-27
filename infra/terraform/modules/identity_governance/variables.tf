@@ -23,6 +23,18 @@ variable "key_vault_id" {
   type        = string
 }
 
+variable "deployer_object_id" {
+  description = "Object ID of the user or service principal running Terraform. Used as the custom-role assignee when operator_principal_id is null."
+  type        = string
+}
+
+variable "operator_principal_id" {
+  description = "Optional object ID of the user, group, or service principal that receives the DevOps VM & Network Operator role. Null assigns that role to the identity running Terraform."
+  type        = string
+  default     = null
+  nullable    = true
+}
+
 variable "allowed_vm_skus" {
   description = "VM sizes allowed by the Azure Policy guardrail."
   type        = list(string)

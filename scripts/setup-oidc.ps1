@@ -68,8 +68,12 @@ New-FederatedCredential -Name "github-env-$EnvironmentName" -Subject "repo:$($Gi
 
 Write-Host "==> Assigning roles on the subscription..." -ForegroundColor Cyan
 $scope = "/subscriptions/$subscriptionId"
-# Contributor: manage resources. User Access Administrator: create role assignments/custom roles.
-# Resource Policy Contributor: create policy definitions and assignments.
+# Lab bootstrap only. These three roles are granted on the whole subscription:
+#   Contributor: create and manage the lab resources.
+#   User Access Administrator: create the custom role and Key Vault role assignments.
+#   Resource Policy Contributor: create the policy definitions and assignments.
+# Subscription-wide Contributor is broad. It is not least privilege.
+# The custom role DevOps VM & Network Operator is the narrower day-2 role, and it is scoped to the workload resource group.
 foreach ($role in @("Contributor", "User Access Administrator", "Resource Policy Contributor")) {
     az role assignment create --assignee-object-id $spId --assignee-principal-type ServicePrincipal --role $role --scope $scope --output none 2>$null
     Write-Host "    $role -> subscription"

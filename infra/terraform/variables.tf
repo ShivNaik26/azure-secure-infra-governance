@@ -49,9 +49,14 @@ variable "admin_username" {
 }
 
 variable "vm_size" {
-  description = "VM size (Standard_B1s is free-tier eligible for 12 months on new accounts)."
+  description = "VM size (Standard_B1s is free-tier eligible for 12 months on new accounts). Must match the Azure Policy allowed SKUs."
   type        = string
   default     = "Standard_B1s"
+
+  validation {
+    condition     = contains(["Standard_B1s", "Standard_B1ls", "Standard_B2s"], var.vm_size)
+    error_message = "vm_size must be Standard_B1s, Standard_B1ls or Standard_B2s (Free-Tier / low-cost)."
+  }
 }
 
 variable "alert_emails" {
@@ -66,9 +71,22 @@ variable "budget_amount" {
 }
 
 variable "budget_start_date" {
-  description = "First day of the month the budget starts, YYYY-MM-01T00:00:00Z."
+  description = "Optional first day of the month the budget starts, YYYY-MM-01T00:00:00Z. Null uses the first day of the current UTC month."
   type        = string
-  default     = "2026-12-01T00:00:00Z"
+  default     = null
+  nullable    = true
+
+  validation {
+    condition     = var.budget_start_date == null || can(regex("^[0-9]{4}-[0-9]{2}-01T00:00:00Z$", var.budget_start_date))
+    error_message = "budget_start_date must be null or the first day of a month in the form YYYY-MM-01T00:00:00Z."
+  }
+}
+
+variable "operator_principal_id" {
+  description = "Optional object ID that receives the DevOps VM & Network Operator custom role. Null assigns the role to the identity running Terraform."
+  type        = string
+  default     = null
+  nullable    = true
 }
 
 variable "key_vault_purge_protection_enabled" {

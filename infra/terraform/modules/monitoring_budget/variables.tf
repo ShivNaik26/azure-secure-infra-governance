@@ -1,5 +1,5 @@
 variable "resource_group_id" {
-  description = "ID of the workload resource group the budget is scoped to."
+  description = "ID of the workload resource group."
   type        = string
 }
 
@@ -18,6 +18,21 @@ variable "name_prefix" {
   type        = string
 }
 
+variable "key_vault_id" {
+  description = "Key Vault resource ID that sends audit logs and metrics to Log Analytics."
+  type        = string
+}
+
+variable "web_nsg_id" {
+  description = "Web subnet NSG resource ID that sends diagnostic logs to Log Analytics."
+  type        = string
+}
+
+variable "app_nsg_id" {
+  description = "App subnet NSG resource ID that sends diagnostic logs to Log Analytics."
+  type        = string
+}
+
 variable "budget_amount" {
   description = "Monthly budget cap in the subscription's billing currency (e.g. 100 INR or 2 USD)."
   type        = number
@@ -25,13 +40,14 @@ variable "budget_amount" {
 }
 
 variable "budget_start_date" {
-  description = "Budget start date, must be the first day of a month, e.g. 2026-12-01T00:00:00Z."
+  description = "Optional budget start date. Must be the first day of a month, e.g. 2026-12-01T00:00:00Z. Null uses the first day of the current UTC month."
   type        = string
-  default     = "2026-12-01T00:00:00Z"
+  default     = null
+  nullable    = true
 
   validation {
-    condition     = can(regex("^[0-9]{4}-[0-9]{2}-01T00:00:00Z$", var.budget_start_date))
-    error_message = "budget_start_date must be the first day of a month in the form YYYY-MM-01T00:00:00Z."
+    condition     = var.budget_start_date == null || can(regex("^[0-9]{4}-[0-9]{2}-01T00:00:00Z$", var.budget_start_date))
+    error_message = "budget_start_date must be null or the first day of a month in the form YYYY-MM-01T00:00:00Z."
   }
 }
 

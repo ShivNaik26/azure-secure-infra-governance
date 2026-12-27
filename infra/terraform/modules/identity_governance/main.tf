@@ -1,7 +1,8 @@
 # ---------------------------------------------------------------------------
 # Identity & Governance
-#  - User-assigned managed identity for the app VM (no passwords / secrets)
-#  - Custom least-privilege RBAC role definition
+#  - User-assigned managed identity for the web VM (no passwords / secrets)
+#  - Custom RBAC role definition for day-2 VM and network operations
+#  - Assignment of that custom role to an operator principal
 #  - Key Vault Secrets User role assignment for the managed identity
 #  - Azure Policy guardrails: required tags, no public blobs, allowed VM SKUs
 # ---------------------------------------------------------------------------
@@ -20,7 +21,7 @@ resource "azurerm_user_assigned_identity" "app" {
 resource "azurerm_role_definition" "devops_operator" {
   name        = "${var.name_prefix}-devops-vm-network-operator"
   scope       = var.resource_group_id
-  description = "Least-privilege DevOps VM & Network Operator: read, start, restart and deallocate VMs and read network resources. No delete or RBAC rights."
+  description = "DevOps VM & Network Operator: read, start, restart and deallocate VMs and read network resources. No delete or RBAC rights."
 
   permissions {
     actions = [
@@ -52,6 +53,17 @@ resource "azurerm_role_definition" "devops_operator" {
   ]
 }
 
+# Assign the custom role so the definition is not left unused.
+# operator_principal_id, when set, is the operator (user, group, or service principal).
+# When it is null, the role is assigned to the identity running Terraform.
+# principal_type is omitted so Azure can resolve a user, group, or service principal.
+resource "azurerm_role_assignment" "devops_operator" {
+  scope              = var.resource_group_id
+  role_definition_id = azurerm_role_definition.devops_operator.role_definition_resource_id
+  principal_id       = var.operator_principal_id != null ? var.operator_principal_id : var.deployer_object_id
+  description        = "Assigns DevOps VM & Network Operator on the workload resource group."
+}
+
 # Data-plane read access to Key Vault secrets for the VM identity (RBAC model).
 resource "azurerm_role_assignment" "kv_secrets_user" {
   scope                = var.key_vault_id
@@ -63,25 +75,36 @@ resource "azurerm_role_assignment" "kv_secrets_user" {
 
 # ---------------------------------------------------------------------------
 # Azure Policy 1: require Environment and CostCenter tags
+# Microsoft.Compute/disks is excluded. The VM API creates the OS disk and does
+# not copy the VM tags onto that disk, so a tag deny on disks fails apply with
+# RequestDisallowedByPolicy.
 # ---------------------------------------------------------------------------
 resource "azurerm_policy_definition" "require_tags" {
   name         = "${var.name_prefix}-require-tags"
   policy_type  = "Custom"
   mode         = "Indexed" # only evaluates resource types that support tags
   display_name = "Require Environment and CostCenter tags on resources"
-  description  = "Denies creation or update of any taggable resource that is missing the Environment or CostCenter tag."
+  description  = "Denies creation or update of any taggable resource that is missing the Environment or CostCenter tag. Microsoft.Compute/disks is excluded because the VM API creates the OS disk without copying the VM tags."
 
   metadata = jsonencode({
     category = "Tags"
-    version  = "1.0.0"
+    version  = "1.1.0"
   })
 
   policy_rule = jsonencode({
     if = {
-      anyOf = [
-        for t in var.required_tags : {
-          field  = "tags['${t}']"
-          exists = "false"
+      allOf = [
+        {
+          field     = "type"
+          notEquals = "Microsoft.Compute/disks"
+        },
+        {
+          anyOf = [
+            for t in var.required_tags : {
+              field  = "tags['${t}']"
+              exists = "false"
+            }
+          ]
         }
       ]
     }
@@ -101,6 +124,8 @@ resource "azurerm_resource_group_policy_assignment" "require_tags" {
 
 # ---------------------------------------------------------------------------
 # Azure Policy 2: deny public blob access on storage accounts
+# Assigned on the workload resource group only. The bootstrap state storage
+# account is in a separate resource group and is not covered by this assignment.
 # ---------------------------------------------------------------------------
 resource "azurerm_policy_definition" "deny_public_blob" {
   name         = "${var.name_prefix}-deny-public-blob-access"

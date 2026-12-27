@@ -3,21 +3,29 @@
     "displayName": "Require Environment and CostCenter tags on resources",
     "policyType": "Custom",
     "mode": "Indexed",
-    "description": "Denies creation or update of any taggable resource that is missing the Environment or CostCenter tag.",
+    "description": "Denies creation or update of any taggable resource that is missing the Environment or CostCenter tag. Microsoft.Compute/disks is excluded because the VM API creates the OS disk without copying the VM tags.",
     "metadata": {
       "category": "Tags"
     },
     "parameters": {},
     "policyRule": {
       "if": {
-        "anyOf": [
+        "allOf": [
           {
-            "field": "tags['Environment']",
-            "exists": "false"
+            "field": "type",
+            "notEquals": "Microsoft.Compute/disks"
           },
           {
-            "field": "tags['CostCenter']",
-            "exists": "false"
+            "anyOf": [
+              {
+                "field": "tags['Environment']",
+                "exists": "false"
+              },
+              {
+                "field": "tags['CostCenter']",
+                "exists": "false"
+              }
+            ]
           }
         ]
       },

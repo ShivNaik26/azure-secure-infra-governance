@@ -32,13 +32,25 @@ resource "azurerm_role_assignment" "deployer_secrets_officer" {
   principal_id         = var.deployer_object_id
 }
 
+# Azure RBAC role assignments can take a short time to reach the Key Vault data plane.
+# Wait after Secrets Officer is assigned so the first apply can create the secret.
+resource "time_sleep" "kv_rbac_propagation" {
+  depends_on      = [azurerm_role_assignment.deployer_secrets_officer]
+  create_duration = "30s"
+}
+
 resource "azurerm_key_vault_secret" "app_banner" {
   name         = "app-banner"
   value        = var.app_banner
   key_vault_id = azurerm_key_vault.this.id
   content_type = "text/plain"
 
-  depends_on = [azurerm_role_assignment.deployer_secrets_officer]
+  depends_on = [time_sleep.kv_rbac_propagation]
+}
+
+# Records the policy assignment IDs so the VM is created only after those assignments.
+resource "terraform_data" "policy_assignments_ready" {
+  input = var.policy_assignment_ids
 }
 
 resource "azurerm_linux_virtual_machine" "web" {
@@ -82,4 +94,6 @@ resource "azurerm_linux_virtual_machine" "web" {
   }))
 
   tags = var.tags
+
+  depends_on = [terraform_data.policy_assignments_ready]
 }

@@ -31,3 +31,13 @@ output "policy_assignment_ids" {
     allowed_vm_skus  = azurerm_resource_group_policy_assignment.allowed_vm_skus.id
   }
 }
+
+output "custom_role_assignment_id" {
+  description = "ID of the role assignment that grants DevOps VM & Network Operator."
+  value       = azurerm_role_assignment.devops_operator.id
+}
+
+output "custom_role_assignment_principal_id" {
+  description = "Principal ID that received the DevOps VM & Network Operator role."
+  value       = azurerm_role_assignment.devops_operator.principal_id
+}

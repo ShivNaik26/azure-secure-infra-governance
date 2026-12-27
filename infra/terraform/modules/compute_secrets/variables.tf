@@ -77,3 +77,9 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "policy_assignment_ids" {
+  description = "Azure Policy assignment IDs that must exist before the VM and its OS disk are created."
+  type        = list(string)
+  default     = []
+}

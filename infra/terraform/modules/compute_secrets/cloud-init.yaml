@@ -71,7 +71,7 @@ write_files:
           rows = "".join(f"<tr><td>{k}</td><td>{v}</td></tr>" for k, v in meta.items())
           return HTMLResponse(
               f"<html><body style='font-family:sans-serif'>"
-              f"<h1>Secure Multi-Tier Azure Infrastructure</h1>"
+              f"<h1>Azure Secure Infrastructure</h1>"
               f"<p>Hostname: <b>{socket.gethostname()}</b></p>"
               f"<p>Key Vault banner: <b>{banner}</b></p>"
               f"<table border='1' cellpadding='6'>{rows}</table>"

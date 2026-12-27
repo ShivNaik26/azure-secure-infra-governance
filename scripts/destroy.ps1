@@ -17,11 +17,10 @@ $mainDir = Join-Path $repoRoot "infra\terraform"
 Write-Host "==> Destroying main stack in $mainDir" -ForegroundColor Cyan
 Push-Location $mainDir
 try {
-    if (Test-Path "backend.hcl") {
-        terraform init -input=false -reconfigure "-backend-config=backend.hcl"
-    } else {
-        terraform init -input=false -reconfigure -backend=false
+    if (-not (Test-Path "backend.hcl")) {
+        throw "infra/terraform/backend.hcl is required to destroy resources stored in remote state. Copy backend.hcl.example to backend.hcl and fill in the bootstrap outputs, then rerun this script. Refusing to fall back to local state, because that would not destroy the remote-state resources."
     }
+    terraform init -input=false -reconfigure "-backend-config=backend.hcl"
     terraform destroy -input=false -auto-approve
 } finally {
     Pop-Location

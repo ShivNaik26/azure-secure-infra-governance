@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------------------
-# Secure Multi-Tier Azure Infrastructure with Identity Governance & CI/CD
+# Secure Azure Infrastructure: Public Web Tier + Isolated Private Subnet
 # Root module: wires networking, compute/secrets, identity/governance, monitoring.
 # ---------------------------------------------------------------------------
 
@@ -33,6 +33,20 @@ module "networking" {
   tags                = local.tags
 }
 
+module "identity_governance" {
+  source = "./modules/identity_governance"
+
+  resource_group_id       = azurerm_resource_group.main.id
+  resource_group_name     = azurerm_resource_group.main.name
+  location                = azurerm_resource_group.main.location
+  name_prefix             = local.name_prefix
+  key_vault_id            = module.compute_secrets.key_vault_id
+  deployer_object_id      = data.azurerm_client_config.current.object_id
+  operator_principal_id   = var.operator_principal_id
+  policy_enforcement_mode = var.policy_enforcement_mode
+  tags                    = local.tags
+}
+
 module "compute_secrets" {
   source = "./modules/compute_secrets"
 
@@ -48,22 +62,11 @@ module "compute_secrets" {
   ssh_public_key                     = var.ssh_public_key
   key_vault_purge_protection_enabled = var.key_vault_purge_protection_enabled
   tags                               = local.tags
-}
 
-module "identity_governance" {
-  source = "./modules/identity_governance"
-
-  resource_group_id       = azurerm_resource_group.main.id
-  resource_group_name     = azurerm_resource_group.main.name
-  location                = azurerm_resource_group.main.location
-  name_prefix             = local.name_prefix
-  key_vault_id            = module.compute_secrets.key_vault_id
-  policy_enforcement_mode = var.policy_enforcement_mode
-  tags                    = local.tags
-
-  # The VM must exist only after the SKU/tag policies are assigned, otherwise a
-  # first apply could race past the guardrails. (Policies do not block creation
-  # of compliant resources, so this only orders evaluation.)
+  # Policy assignment IDs are passed so the VM waits until those assignments exist.
+  # A module-level depends_on on identity_governance would cycle, because that
+  # module needs the Key Vault ID created by this module.
+  policy_assignment_ids = values(module.identity_governance.policy_assignment_ids)
 }
 
 module "monitoring_budget" {
@@ -73,6 +76,9 @@ module "monitoring_budget" {
   resource_group_name = azurerm_resource_group.main.name
   location            = azurerm_resource_group.main.location
   name_prefix         = local.name_prefix
+  key_vault_id        = module.compute_secrets.key_vault_id
+  web_nsg_id          = module.networking.web_nsg_id
+  app_nsg_id          = module.networking.app_nsg_id
   budget_amount       = var.budget_amount
   budget_start_date   = var.budget_start_date
   alert_emails        = var.alert_emails
