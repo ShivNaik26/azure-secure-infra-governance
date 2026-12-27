@@ -1,0 +1,24 @@
+subscription_id = "00000000-0000-0000-0000-000000000000"
+location        = "centralindia"
+project_name    = "secinfra"
+environment     = "lab"
+cost_center     = "devops-portfolio"
+
+# Your own public IP only. Get it in PowerShell: (Invoke-RestMethod https://api.ipify.org)
+allowed_ssh_cidr = "203.0.113.10/32" # <-- replace with YOUR_PUBLIC_IP/32
+
+# Contents of your public key, e.g. Get-Content $HOME\.ssh\id_ed25519.pub
+ssh_public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleReplaceWithYourOwnPublicKey user@host"
+admin_username = "azureuser"
+vm_size        = "Standard_B1s"
+
+alert_emails      = ["your-email@example.com"]
+budget_amount     = 100 # billing currency of your subscription (INR for India)
+# Omit budget_start_date to use the first day of the current UTC month.
+# budget_start_date = "YYYY-MM-01T00:00:00Z"
+
+# Optional. Omit to assign DevOps VM & Network Operator to the identity running Terraform.
+# operator_principal_id = "00000000-0000-0000-0000-000000000000"
+
+key_vault_purge_protection_enabled = false
+policy_enforcement_mode            = true

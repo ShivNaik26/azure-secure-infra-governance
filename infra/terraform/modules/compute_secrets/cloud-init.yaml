@@ -1,0 +1,128 @@
+#cloud-config
+# Bootstraps the web VM: Nginx reverse proxy + tiny FastAPI health/status service.
+package_update: true
+packages:
+  - nginx
+  - python3-venv
+  - python3-pip
+  - curl
+  - jq
+
+write_files:
+  - path: /opt/status-app/app.py
+    permissions: "0644"
+    content: |
+      import json
+      import os
+      import socket
+      import urllib.request
+
+      from fastapi import FastAPI
+      from fastapi.responses import HTMLResponse, JSONResponse
+
+      app = FastAPI(title="Azure Secure Infra Status")
+      IMDS = "http://169.254.169.254/metadata/instance?api-version=2021-02-01"
+      KV_NAME = os.environ.get("KEY_VAULT_NAME", "")
+
+
+      def imds():
+          try:
+              req = urllib.request.Request(IMDS, headers={"Metadata": "true"})
+              with urllib.request.urlopen(req, timeout=2) as r:
+                  c = json.load(r).get("compute", {})
+              return {
+                  "vmName": c.get("name"),
+                  "location": c.get("location"),
+                  "vmSize": c.get("vmSize"),
+                  "resourceGroup": c.get("resourceGroupName"),
+                  "subscriptionId": c.get("subscriptionId"),
+              }
+          except Exception as exc:  # not running on Azure
+              return {"error": str(exc)}
+
+
+      def vault_banner():
+          # Uses the VM's user-assigned managed identity: no secrets stored on disk.
+          try:
+              tok_url = (
+                  "http://169.254.169.254/metadata/identity/oauth2/token"
+                  "?api-version=2018-02-01&resource=https%3A%2F%2Fvault.azure.net"
+              )
+              req = urllib.request.Request(tok_url, headers={"Metadata": "true"})
+              with urllib.request.urlopen(req, timeout=3) as r:
+                  token = json.load(r)["access_token"]
+              sec_url = f"https://{KV_NAME}.vault.azure.net/secrets/app-banner?api-version=7.4"
+              req = urllib.request.Request(sec_url, headers={"Authorization": f"Bearer {token}"})
+              with urllib.request.urlopen(req, timeout=5) as r:
+                  return json.load(r).get("value")
+          except Exception as exc:
+              return f"(unavailable: {exc})"
+
+
+      @app.get("/health")
+      def health():
+          return JSONResponse({"status": "ok", "hostname": socket.gethostname()})
+
+
+      @app.get("/")
+      def index():
+          meta = imds()
+          banner = vault_banner() if KV_NAME else "(no key vault configured)"
+          rows = "".join(f"<tr><td>{k}</td><td>{v}</td></tr>" for k, v in meta.items())
+          return HTMLResponse(
+              f"<html><body style='font-family:sans-serif'>"
+              f"<h1>Azure Secure Infrastructure</h1>"
+              f"<p>Hostname: <b>{socket.gethostname()}</b></p>"
+              f"<p>Key Vault banner: <b>{banner}</b></p>"
+              f"<table border='1' cellpadding='6'>{rows}</table>"
+              f"<p><a href='/health'>/health</a></p></body></html>"
+          )
+
+  - path: /etc/systemd/system/status-app.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=FastAPI status service
+      After=network-online.target
+
+      [Service]
+      Environment=KEY_VAULT_NAME=${key_vault_name}
+      WorkingDirectory=/opt/status-app
+      ExecStart=/opt/status-app/venv/bin/uvicorn app:app --host 127.0.0.1 --port 8000
+      Restart=always
+      User=www-data
+
+      [Install]
+      WantedBy=multi-user.target
+
+  - path: /etc/nginx/sites-available/status-app
+    permissions: "0644"
+    content: |
+      server {
+          listen 80 default_server;
+          server_name _;
+          add_header X-Content-Type-Options nosniff;
+          add_header X-Frame-Options DENY;
+          location / {
+              proxy_pass http://127.0.0.1:8000;
+              proxy_set_header Host $host;
+          }
+      }
+
+  - path: /etc/ssh/sshd_config.d/60-hardening.conf
+    permissions: "0644"
+    content: |
+      PasswordAuthentication no
+      PermitRootLogin no
+      X11Forwarding no
+
+runcmd:
+  - python3 -m venv /opt/status-app/venv
+  - /opt/status-app/venv/bin/pip install --no-cache-dir fastapi uvicorn
+  - chown -R www-data:www-data /opt/status-app
+  - rm -f /etc/nginx/sites-enabled/default
+  - ln -sf /etc/nginx/sites-available/status-app /etc/nginx/sites-enabled/status-app
+  - systemctl daemon-reload
+  - systemctl enable --now status-app
+  - systemctl restart ssh
+  - nginx -t && systemctl restart nginx && systemctl enable nginx

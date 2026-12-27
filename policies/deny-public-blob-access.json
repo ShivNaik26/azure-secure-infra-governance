@@ -1,0 +1,37 @@
+{
+  "properties": {
+    "displayName": "Deny public blob access on Storage Accounts",
+    "policyType": "Custom",
+    "mode": "Indexed",
+    "description": "Denies storage accounts that allow anonymous (public) blob access, or that do not explicitly disable it.",
+    "metadata": {
+      "category": "Storage"
+    },
+    "parameters": {},
+    "policyRule": {
+      "if": {
+        "allOf": [
+          {
+            "field": "type",
+            "equals": "Microsoft.Storage/storageAccounts"
+          },
+          {
+            "anyOf": [
+              {
+                "field": "Microsoft.Storage/storageAccounts/allowBlobPublicAccess",
+                "equals": "true"
+              },
+              {
+                "field": "Microsoft.Storage/storageAccounts/allowBlobPublicAccess",
+                "exists": "false"
+              }
+            ]
+          }
+        ]
+      },
+      "then": {
+        "effect": "deny"
+      }
+    }
+  }
+}
